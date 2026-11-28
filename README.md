@@ -120,7 +120,7 @@ gh attestation verify .\gtav_tracker.exe --repo LenoreSlate/HydraGTAV_wrapper
 
 ## Building from source
 
-You need the [Rust toolchain](https://rustup.rs/) (1.80 or later) on Windows.
+You need the [Rust toolchain](https://rustup.rs/) (1.95 or later) on Windows.
 
 ```powershell
 git clone https://github.com/LenoreSlate/HydraGTAV_wrapper.git
