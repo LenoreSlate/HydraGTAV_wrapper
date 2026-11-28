@@ -7,7 +7,7 @@ description = "Invisible wrapper that lets Hydra Launcher track GTA V Enhanced p
 license = "MIT"
 
 [dependencies]
-sysinfo = "0.33"
+sysinfo = "0.40"
 
 [profile.release]
 opt-level = "z"
