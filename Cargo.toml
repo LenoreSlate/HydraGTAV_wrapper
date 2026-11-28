@@ -1,0 +1,17 @@
+[package]
+name = "gtav_tracker"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Invisible wrapper that lets Hydra Launcher track GTA V Enhanced playtime (Rockstar Games Launcher)"
+license = "MIT"
+
+[dependencies]
+sysinfo = "0.33"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
