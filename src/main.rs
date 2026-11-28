@@ -11,13 +11,13 @@ use sysinfo::{ProcessesToUpdate, System};
 const GAME_LAUNCHER_EXE: &str = "PlayGTAV.exe";
 const REG_SUBKEY: &str = r"SOFTWARE\WOW6432Node\Rockstar Games\GTAV Enhanced";
 
-/// Temps max passé côté launcher (connexion, màj) avant abandon : 20 min.
+/// Max time spent in the Rockstar launcher (login, updates) before giving up: 20 min.
 const MAX_STARTUP_WAIT_SECS: u64 = 1200;
 const STARTUP_CHECK_INTERVAL_SECS: u64 = 1;
 const RUNNING_CHECK_INTERVAL_SECS: u64 = 3;
-/// 6 * 3 s = 18 s sans jeu ni launcher avant de considérer la session terminée.
+/// 6 * 3 s = 18 s without the game before the session is considered over.
 const MAX_CONSECUTIVE_MISSES: u32 = 6;
-/// En phase 1 : 30 s sans launcher ni jeu = l'utilisateur a fermé le launcher.
+/// Launcher phase: 30 s with neither launcher nor game means the user closed the launcher.
 const MAX_STARTUP_MISSES: u32 = 30;
 
 fn log(msg: &str) {
@@ -41,7 +41,7 @@ fn is_game_process(name: &str) -> bool {
         || l == "gta5_enhanced_be"
 }
 
-/// Processus de la chaîne de lancement (PlayGTAV -> Rockstar Launcher).
+/// Processes of the launch chain (PlayGTAV -> Rockstar Games Launcher).
 fn is_launcher_process(name: &str) -> bool {
     let l = name.to_lowercase();
     l == "playgtav.exe"
@@ -52,7 +52,7 @@ fn is_launcher_process(name: &str) -> bool {
         || l == "launcherpatcher"
 }
 
-/// (jeu présent, launcher présent)
+/// Returns (game running, launcher running).
 fn scan(system: &mut System) -> (bool, bool) {
     system.refresh_processes(ProcessesToUpdate::All, true);
     let (mut game, mut launcher) = (false, false);
@@ -68,7 +68,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// Lit InstallFolder (REG_SZ) via RegGetValueW : Unicode correct, pas de processus enfant.
+/// Reads InstallFolder (REG_SZ) with RegGetValueW: Unicode-safe, no child process.
 fn install_folder_from_registry() -> Option<PathBuf> {
     #[link(name = "advapi32")]
     extern "system" {
@@ -87,7 +87,7 @@ fn install_folder_from_registry() -> Option<PathBuf> {
     let (key, value) = (wide(REG_SUBKEY), wide("InstallFolder"));
     let mut buf = vec![0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
-    // SAFETY: chaînes terminées par 0, buffer de `len` octets valide pendant l'appel.
+    // SAFETY: nul-terminated strings; `buf` holds `len` bytes and outlives the call.
     let rc = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
@@ -102,13 +102,13 @@ fn install_folder_from_registry() -> Option<PathBuf> {
     if rc != 0 {
         return None;
     }
-    let chars = (len as usize / 2).saturating_sub(1); // retire le 0 final
+    let chars = (len as usize / 2).saturating_sub(1); // drop the trailing nul
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..chars])))
         .filter(|p| !p.as_os_str().is_empty())
 }
 
-/// Ordre : 1er argument (chemin de PlayGTAV.exe ou du dossier du jeu)
-/// -> PlayGTAV.exe à côté du wrapper -> dossier d'installation lu dans le registre.
+/// Lookup order: first argument (PlayGTAV.exe or the game folder)
+/// -> PlayGTAV.exe next to the wrapper -> install folder from the registry.
 fn resolve_launcher() -> Option<PathBuf> {
     let to_exe = |p: PathBuf| {
         if p.is_dir() {
@@ -138,7 +138,7 @@ fn show_error(msg: &str) {
         fn MessageBoxW(hwnd: *mut u8, text: *const u16, caption: *const u16, flags: u32) -> i32;
     }
     let (text, caption) = (wide(msg), wide("GTA V Hydra Tracker"));
-    // SAFETY: chaînes UTF-16 terminées par 0, vivantes pendant l'appel. 0x10 = MB_ICONERROR.
+    // SAFETY: nul-terminated UTF-16 strings that outlive the call. 0x10 = MB_ICONERROR.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x10) };
 }
 
@@ -146,9 +146,7 @@ fn launch_game() -> bool {
     let Some(target) = resolve_launcher() else {
         log("PlayGTAV.exe not found (argument, wrapper folder, registry).");
         show_error(
-            "PlayGTAV.exe introuvable / not found.\n\n\
-             Indiquez le dossier du jeu en argument dans Hydra, ou placez ce wrapper \
-             dans le dossier de GTA V Enhanced.\n\
+            "PlayGTAV.exe not found.\n\n\
              Pass the game folder as a launch argument in Hydra, or put this wrapper \
              in the GTA V Enhanced folder.",
         );
@@ -164,11 +162,7 @@ fn launch_game() -> bool {
         Ok(_) => true,
         Err(e) => {
             log(&format!("Failed to launch: {}", e));
-            show_error(&format!(
-                "Impossible de lancer / Failed to launch:\n{}\n\n{}",
-                target.display(),
-                e
-            ));
+            show_error(&format!("Failed to launch:\n{}\n\n{}", target.display(), e));
             false
         }
     }
@@ -178,14 +172,14 @@ fn main() {
     log("=== GTAV Tracker Started ===");
     let mut system = System::new();
 
-    // Si le jeu tourne déjà, on ne relance rien : on surveille directement.
+    // If the game is already running, don't launch it again: just monitor it.
     if !scan(&mut system).0 && !launch_game() {
         log("=== GTAV Tracker Exited (launch failed) ===");
         return;
     }
 
-    // Phase 1 : on reste vivant tant que le launcher Rockstar est ouvert (connexion, màj),
-    // jusqu'à l'apparition de GTA5_Enhanced.exe.
+    // Phase 1: stay alive while the Rockstar launcher is open (login, updates)
+    // until GTA5_Enhanced.exe shows up.
     log("Phase 1: waiting for GTA5_Enhanced.exe...");
     let mut detected = false;
     let mut misses = 0;
@@ -208,7 +202,7 @@ fn main() {
     }
     log("Game detected. Phase 2: monitoring.");
 
-    // Phase 2 : session de jeu, avec debounce.
+    // Phase 2: game session, debounced.
     let mut misses = 0;
     loop {
         thread::sleep(Duration::from_secs(RUNNING_CHECK_INTERVAL_SECS));
@@ -245,7 +239,7 @@ mod tests {
 
     #[test]
     fn registry_lookup_returns_existing_folder_when_installed() {
-        // Sans GTA V installé (ex. CI) : None. Avec : un dossier qui existe.
+        // Without GTA V installed (e.g. CI): None. With it: an existing folder.
         if let Some(p) = install_folder_from_registry() {
             eprintln!("registry InstallFolder = {}", p.display());
             assert!(p.is_dir(), "{}", p.display());
