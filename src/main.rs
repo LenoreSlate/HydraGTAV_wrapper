@@ -170,7 +170,15 @@ fn launch_game() -> bool {
 
 fn main() {
     log("=== GTAV Tracker Started ===");
-    let mut system = System::new();
+    let mut system = match System::new() {
+        Ok(s) => s,
+        Err(e) => {
+            // Can't monitor processes: still start the game so the user can play.
+            log(&format!("Process monitoring unavailable: {}", e));
+            launch_game();
+            return;
+        }
+    };
 
     // If the game is already running, don't launch it again: just monitor it.
     if !scan(&mut system).0 && !launch_game() {
